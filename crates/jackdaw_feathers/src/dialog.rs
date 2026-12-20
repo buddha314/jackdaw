@@ -616,6 +616,7 @@ mod tests {
         ));
         app.init_asset::<Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_resource::<Answers>();
         app.add_observer(|_: On<DialogActionEvent>, mut answers: ResMut<Answers>| {
             answers.actions += 1;

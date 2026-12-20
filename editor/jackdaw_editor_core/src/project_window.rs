@@ -2312,7 +2312,7 @@ fn spawn_list_tile(
         file_name: entry.file_name.clone(),
     };
     let row = commands
-        .spawn_scene(FeathersListRow::scene())
+        .spawn_scene(bsn! { @FeathersListRow })
         .insert((item, list_row_node()))
         .id();
     let slot = commands
@@ -2830,7 +2830,8 @@ mod tests {
             bevy::asset::AssetPlugin::default(),
             bevy::scene::ScenePlugin,
         ))
-        .init_asset::<Image>();
+        .init_asset::<Image>()
+        .init_asset::<bevy::image::Svg>();
         let world = app.world_mut();
         let parent = world.spawn(Node::default()).id();
         for mode in [BrowserView::Gallery, BrowserView::List] {
@@ -2920,6 +2921,7 @@ mod tests {
             bevy::scene::ScenePlugin,
         ))
         .init_asset::<Image>()
+        .init_asset::<bevy::image::Svg>()
         .add_observer(on_folder_toggled)
         .add_observer(on_folder_disclosure_change)
         .init_resource::<ProjectWindowState>()

@@ -789,6 +789,7 @@ mod tests {
             bevy::scene::ScenePlugin,
         ))
         .init_asset::<Image>()
+        .init_asset::<bevy::image::Svg>()
         .init_asset::<Font>();
 
         let spawn = app.world_mut().register_system(|mut commands: Commands| {

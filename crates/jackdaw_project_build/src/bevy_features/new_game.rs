@@ -384,7 +384,7 @@ const INTERNAL_TABLE: &[(&str, &[&str])] = &[
     ("bevy_curve", &["dep:bevy_curve"]),
     ("bevy_dev_tools", &["dep:bevy_dev_tools"]),
     ("bevy_extract", &["dep:bevy_extract"]),
-    ("bevy_feathers", &["dep:bevy_feathers", "png", "svg"]),
+    ("bevy_feathers", &["dep:bevy_feathers", "svg"]),
     ("bevy_gilrs", &["dep:bevy_gilrs"]),
     (
         "bevy_gizmos",

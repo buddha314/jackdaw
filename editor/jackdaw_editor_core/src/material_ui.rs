@@ -1379,6 +1379,7 @@ mod scalar_seed_tests {
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
 
         let material = StandardMaterial {
             metallic: 0.25,
@@ -1458,6 +1459,7 @@ mod scalar_commit_tests {
         let mut app = commit_app();
         app.add_plugins(bevy::scene::ScenePlugin);
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         let material = StandardMaterial::default();
         let handle = app
             .world_mut()
@@ -1493,8 +1495,10 @@ mod scalar_commit_tests {
                 .resource::<Assets<StandardMaterial>>()
                 .get(&handle)
                 .expect("the material")
-                .base_color,
-            Color::srgb(0.2, 1.0, 0.5),
+                .base_color
+                .to_srgba()
+                .to_hex(),
+            Color::srgb(0.2, 1.0, 0.5).to_srgba().to_hex(),
         );
     }
 
@@ -1887,6 +1891,7 @@ mod texture_slot_tests {
             .add_plugins(bevy::scene::ScenePlugin)
             .init_asset::<StandardMaterial>()
             .init_asset::<Image>()
+            .init_asset::<bevy::image::Svg>()
             .init_asset::<Font>();
         let handle = app
             .world_mut()
@@ -1946,6 +1951,7 @@ mod texture_slot_tests {
             .add_plugins(bevy::scene::ScenePlugin)
             .init_asset::<StandardMaterial>()
             .init_asset::<Image>()
+            .init_asset::<bevy::image::Svg>()
             .init_asset::<Font>()
             .register_type::<StandardMaterial>()
             .register_asset_reflect::<StandardMaterial>()

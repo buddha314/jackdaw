@@ -407,6 +407,7 @@ mod surface_card_tests {
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
 
         let handle = app
             .world_mut()
@@ -472,6 +473,7 @@ mod settings_card_tests {
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
 
         let handle = app
             .world_mut()
@@ -538,6 +540,7 @@ mod textures_card_tests {
         app.add_plugins(bevy::scene::ScenePlugin);
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_asset::<Font>();
 
         // The texture-slot icons read IconFont at spawn time. Insert a weak
@@ -592,6 +595,7 @@ mod preview_card_tests {
         app.add_plugins(bevy::scene::ScenePlugin);
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_asset::<Font>();
         app.init_resource::<MaterialPreviewState>();
         app
@@ -668,6 +672,7 @@ mod inject_material_cards_tests {
         app.add_plugins(bevy::scene::ScenePlugin);
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_asset::<Font>();
 
         // Stub font resources (weak handles satisfy the borrow without loading).

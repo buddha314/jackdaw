@@ -23,7 +23,7 @@ pub struct LayerTexels {
 
 enum LayerRead {
     Reading(Task<Result<Image, String>>),
-    Ready(Image),
+    Ready(Box<Image>),
     Failed(String),
 }
 
@@ -88,7 +88,7 @@ impl LayerTexels {
                 continue;
             };
             *read = match result {
-                Ok(image) => LayerRead::Ready(image),
+                Ok(image) => LayerRead::Ready(Box::new(image)),
                 Err(reason) => LayerRead::Failed(reason),
             };
         }
@@ -294,10 +294,10 @@ mod tests {
 
         texels.reads.insert(
             drawn.id(),
-            LayerRead::Ready(texel_image(
+            LayerRead::Ready(Box::new(texel_image(
                 Some(vec![9; 16]),
                 RenderAssetUsages::MAIN_WORLD,
-            )),
+            ))),
         );
         let pixels = LayerImages {
             images: &images,

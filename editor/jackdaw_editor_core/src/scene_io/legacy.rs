@@ -525,10 +525,8 @@ pub fn load_scene_from_jsn(
     // children render at correct world positions.
     for &entity in &spawned {
         let mut ent = world.entity_mut(entity);
-        if ent.contains::<Transform>() {
-            if !ent.contains::<GlobalTransform>() {
-                ent.insert(GlobalTransform::default());
-            }
+        if ent.contains::<Transform>() && !ent.contains::<GlobalTransform>() {
+            ent.insert(GlobalTransform::default());
         }
         if ent.contains::<Visibility>() {
             if !ent.contains::<InheritedVisibility>() {

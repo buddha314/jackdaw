@@ -3122,6 +3122,7 @@ mod tests {
         app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()));
         app.init_asset::<StandardMaterial>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_asset::<Font>();
         app.init_asset::<bevy::scene::ScenePatch>();
         app.init_resource::<TerrainDataStore>();

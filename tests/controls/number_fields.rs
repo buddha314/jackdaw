@@ -919,9 +919,8 @@ fn up_and_down_step_the_clip_speed_by_its_step_within_its_limits() {
         click(&mut app, at);
         run(&mut app, "input.key key=ArrowDown mods=shift");
     }
-    assert_eq!(
-        the_clip(&mut app).speed,
-        0.05,
+    assert!(
+        (the_clip(&mut app).speed - 0.05).abs() < 1e-6,
         "the step stops at the limit"
     );
 }

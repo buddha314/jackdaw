@@ -688,10 +688,34 @@ fn play_state(
     } else {
         RepeatAnimation::Never
     };
-    transitions
-        .play(player, node, Duration::from_secs_f32(def.transition_secs))
+    let crossfade = Duration::from_secs_f32(def.transition_secs);
+    play_crossfaded(player, transitions, node, crossfade)
         .set_repeat(repeat)
         .set_speed(def.speed);
+}
+
+/// Plays `node` over whatever the player was playing, weighted for this frame.
+///
+/// Bevy next weighs a transition at the start of the following frame. Until
+/// then both animations would count in full, and the pose would jump halfway
+/// to the new one for a frame, so a fade starts from the old pose alone.
+pub(crate) fn play_crossfaded<'p>(
+    player: &'p mut AnimationPlayer,
+    transitions: &mut AnimationTransitions,
+    node: BlendNodeIndex,
+    crossfade: Duration,
+) -> &'p mut ActiveAnimation {
+    let replaced = transitions.get_main_animation().filter(|&old| old != node);
+    transitions.play(player, node, crossfade);
+    let mut weight = 1.0;
+    if let Some(old) = replaced.and_then(|old| player.animation_mut(old)) {
+        if crossfade.is_zero() {
+            old.set_weight(0.0);
+        } else if !old.is_paused() && old.weight() > 0.0 {
+            weight = 0.0;
+        }
+    }
+    player.play(node).set_weight(weight)
 }
 
 /// Gives a part that kept its own skeleton a player of its own on the shared

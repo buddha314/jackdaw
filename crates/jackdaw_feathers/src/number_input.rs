@@ -10,8 +10,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::feathers::controls::{
-    FeathersNumberInput, HardLimit, NumberInputPrecision, NumberInputStep, NumberInputUnits,
-    UnitsFormat, UnitsRegistry,
+    FeathersNumberInput, NumberInputPrecision, NumberInputUnits, UnitsFormat, UnitsRegistry,
 };
 use bevy::input::{
     ButtonState,
@@ -30,7 +29,6 @@ pub fn plugin(app: &mut App) {
         .add_observer(track_scrub::<i32>)
         .add_observer(track_scrub::<i64>)
         .add_observer(settle_on_key)
-        .add_observer(step_on_arrow)
         .add_observer(release_disabled_field)
         .add_observer(settle_scrub_on_disable)
         .add_observer(settle_cancelled_scrub)
@@ -263,69 +261,6 @@ fn settle_on_key(
         KeyCode::Enter | KeyCode::NumpadEnter => let_go(&mut focus, field, &parents, &popups),
         _ => {}
     }
-}
-
-/// Up and Down in a focused field step what it holds, or what is typed into
-/// it, by its `NumberInputStep` (one when it has none), ten steps with Shift,
-/// within its `HardLimit`. Each press is one final change.
-fn step_on_arrow(
-    mut key: On<FocusedInput<KeyboardInput>>,
-    fields: Query<
-        (
-            &NumericValue,
-            Option<&HardLimit>,
-            Option<&NumberInputStep>,
-            Option<&NumberInputPrecision>,
-            Option<&NumberInputUnits>,
-        ),
-        (
-            With<FeathersNumberInput>,
-            Without<InteractionDisabled>,
-            Without<Scrubbing>,
-        ),
-    >,
-    texts: Query<(&EditableText, &ChildOf)>,
-    keys: Res<ButtonInput<KeyCode>>,
-    capture: Option<Res<jackdaw_commands::KeymapCapture>>,
-    registry: Option<Res<UnitsRegistry>>,
-    mut commands: Commands,
-) {
-    if key.input.state != ButtonState::Pressed
-        || jackdaw_commands::KeymapCapture::is_recording(capture.as_deref())
-    {
-        return;
-    }
-    let direction = match key.input.key_code {
-        KeyCode::ArrowUp => 1.0,
-        KeyCode::ArrowDown => -1.0,
-        _ => return,
-    };
-    let Ok((text, &ChildOf(field))) = texts.get(key.event_target()) else {
-        return;
-    };
-    let Ok((shown, limit, step, precision, units)) = fields.get(field) else {
-        return;
-    };
-    let Some(registry) = registry.as_deref() else {
-        return;
-    };
-    key.propagate(false);
-    let format = registry.resolve(units);
-    let display = format
-        .parse(&text.value())
-        .unwrap_or_else(|_| format.canonical_to_display(shown.as_f64()));
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    let amount = step.map_or(1.0, |step| step.0) * if shift { 10.0 } else { 1.0 };
-    let mut next = display + direction * amount;
-    if let Some(NumberInputPrecision(places)) = precision {
-        let scale = 10_f64.powi(*places);
-        next = (next * scale).round() / scale;
-    }
-    let mut value = NumericValue::from_f64(format.display_to_canonical(next), shown.format());
-    if let Some(HardLimit(range)) = limit {
-        value = range.clamp(value);
-    }
-    trigger_final(&mut commands, field, value);
 }
 
 /// Hand the keyboard from a field to the menu popup it sits in, which closes

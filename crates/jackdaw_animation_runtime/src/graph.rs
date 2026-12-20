@@ -1035,10 +1035,6 @@ fn resolve_clip(
 }
 
 /// Starts a state, fading out whatever it replaces.
-///
-/// A blend's weight is read off the graph asset rather than the player, so a
-/// blend faded in starts at nothing here and rides the fade the player runs;
-/// one that replaces its predecessor outright takes the whole pose at once.
 fn enter_state(
     bound: &BoundState,
     crossfade: Duration,
@@ -1050,11 +1046,9 @@ fn enter_state(
     } else {
         RepeatAnimation::Never
     };
-    let active = transitions.play(player, bound.node, crossfade);
-    active.set_repeat(repeat).set_speed(bound.speed);
-    if bound.blend {
-        active.set_weight(if crossfade.is_zero() { 1.0 } else { 0.0 });
-    }
+    crate::play_crossfaded(player, transitions, bound.node, crossfade)
+        .set_repeat(repeat)
+        .set_speed(bound.speed);
 }
 
 /// The first transition out of `current` that both its conditions and its exit
@@ -1151,7 +1145,7 @@ fn ran_out(player: &AnimationPlayer, bound: &BoundState) -> bool {
 }
 
 /// Writes the weights the states in play ask for: the mix inside each blend,
-/// and the share of the pose the blend itself takes.
+/// and whether the blend itself takes part.
 fn write_weights(
     bound: &AnimationGraphBound,
     params: &AnimationParams,
@@ -1162,9 +1156,11 @@ fn write_weights(
     for state in bound.states.iter().filter(|state| state.blend) {
         shares.push((
             state.node,
-            player
-                .animation(state.node)
-                .map_or(0.0, ActiveAnimation::weight),
+            if player.animation(state.node).is_some() {
+                1.0
+            } else {
+                0.0
+            },
         ));
         let mix = blend_weights(&state.clips, params.float(&state.parameter));
         for (clip, weight) in state.clips.iter().zip(mix) {
@@ -1176,9 +1172,10 @@ fn write_weights(
     if shares.is_empty() {
         return;
     }
-    // A blend's weight is read off the graph asset rather than the player, and
-    // the topology never changes, so the write is untracked: no threading of
-    // the graph has to be redone for a weight.
+    // The player's weight for a blend scales the graph's, and a blend it is not
+    // playing counts in full, so the graph's weight switches those off. The
+    // topology never changes, so the write is untracked: no threading of the
+    // graph has to be redone for a weight.
     let Some(graph) = graphs.get_mut_untracked(&bound.graph) else {
         return;
     };

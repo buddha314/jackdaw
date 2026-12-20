@@ -791,6 +791,7 @@ mod tests {
             bevy::scene::ScenePlugin,
         ))
         .init_asset::<Image>()
+        .init_asset::<bevy::image::Svg>()
         .init_asset::<Font>()
         .add_observer(on_disclosure_change)
         .init_resource::<CardStore>();

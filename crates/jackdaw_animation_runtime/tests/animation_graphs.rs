@@ -229,7 +229,13 @@ fn state_weight(app: &App, root: Entity, state: &str) -> f32 {
         .expect("the graph is bound");
     let graphs = app.world().resource::<Assets<BlendGraph>>();
     let graph = graphs.get(&bound.graph).expect("the compiled graph");
-    graph[bound.node(state).expect("the state compiled")].weight
+    let player = app
+        .world()
+        .get::<AnimationPlayer>(bound.player)
+        .expect("the skeleton carries a player");
+    let node = bound.node(state).expect("the state compiled");
+    let played = player.animation(node).map_or(1.0, ActiveAnimation::weight);
+    graph[node].weight * played
 }
 
 /// The clip a compiled state plays.
