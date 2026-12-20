@@ -37,7 +37,15 @@ pub struct Fork {
 }
 
 /// The forks a dependency may come from by git besides [`BEVY_GIT`].
-pub const FORKS: [Fork; 5] = [
+pub const FORKS: [Fork; 6] = [
+    // jbuehler23's `bevy-main` plus our ports to newer Bevy commits
+    // (docs/upgrading-bevy.md).
+    Fork {
+        git: "https://github.com/buddha314/avian",
+        branch: "jackdaw-module",
+        crates: &["avian2d", "avian3d", "avian_derive"],
+        patched_in: &[],
+    },
     Fork {
         git: "https://github.com/jbuehler23/avian",
         branch: "bevy-main",

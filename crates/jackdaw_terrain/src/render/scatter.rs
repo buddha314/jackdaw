@@ -24,7 +24,7 @@
 use bevy::asset::LoadState;
 use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::camera::visibility::VisibilityRange;
-use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh, GltfNode};
+use bevy::gltf::{Gltf, GltfMaterialName};
 use bevy::log::warn;
 use bevy::math::Affine3A;
 use bevy::platform::collections::{HashMap, HashSet};
@@ -408,8 +408,6 @@ impl Plugin for ScatterAssetPlugin {
         // build already owns them, and registering again would replace the
         // stores under every handle minted so far.
         init_asset_if_absent::<Gltf>(app);
-        init_asset_if_absent::<GltfNode>(app);
-        init_asset_if_absent::<GltfMesh>(app);
         init_asset_if_absent::<Mesh>(app);
         init_asset_if_absent::<StandardMaterial>(app);
         app.init_resource::<ScatterAssets>()
@@ -494,8 +492,6 @@ fn resolve_palette_assets(
     assets: ResMut<ScatterAssets>,
     server: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
-    nodes: Res<Assets<GltfNode>>,
-    meshes: Res<Assets<GltfMesh>>,
     mesh_assets: Res<Assets<Mesh>>,
 ) {
     let assets = assets.into_inner();
@@ -513,7 +509,7 @@ fn resolve_palette_assets(
         let Some(gltf) = gltfs.get(handle) else {
             continue;
         };
-        let Some(model) = flatten_gltf(gltf, &nodes, &meshes, &mesh_assets, &server) else {
+        let Some(model) = flatten_gltf(gltf, &mesh_assets, &server) else {
             continue;
         };
         *entry = ScatterAsset::Ready(ReadyAsset {

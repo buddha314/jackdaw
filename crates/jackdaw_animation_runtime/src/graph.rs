@@ -1017,7 +1017,12 @@ fn resolve_clip(
         );
         return None;
     };
-    let Some(handle) = gltf.named_animations.get(clip_ref.clip.as_str()) else {
+    let Some(handle) = gltf
+        .named_animations
+        .get(clip_ref.clip.as_str())
+        .and_then(|index| gltf.animations.get(*index))
+        .map(|animation| &animation.clip)
+    else {
         let available: Vec<&str> = gltf.named_animations.keys().map(|name| &**name).collect();
         warn!(
             "animation state `{state}` wants clip `{}`, and its source holds {available:?}",

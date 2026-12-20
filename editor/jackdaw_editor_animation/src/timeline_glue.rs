@@ -423,7 +423,10 @@ pub(super) fn describe_previewed_clip(
     let clip = preview
         .gltf()
         .and_then(|handle| gltfs.get(handle))
-        .and_then(|gltf| gltf.named_animations.get(name.as_str()).cloned())
+        .and_then(|gltf| {
+            let index = gltf.named_animations.get(name.as_str())?;
+            Some(gltf.animations.get(*index)?.clip.clone())
+        })
         .and_then(|clip| clips.get(&clip));
     let Some(clip) = clip else {
         return;

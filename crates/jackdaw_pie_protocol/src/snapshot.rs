@@ -76,9 +76,8 @@ const SKIP_PATHS: &[&str] = &[
 /// GPU light probes refer to process-local image assets. Snapshot handles become
 /// null, so replaying these components in another renderer can dispatch texture
 /// filtering against its default image (wrong format and missing storage usage).
-/// Both the sender and the editor projection use this guard; the receiver also
-/// needs to reject snapshots from older game binaries.
-pub fn is_process_local_light_probe(type_path: &str) -> bool {
+/// The editor's remote inspector inserts snapshot components on its own entities.
+fn is_process_local_light_probe(type_path: &str) -> bool {
     matches!(
         type_path,
         "bevy_light::probe::GeneratedEnvironmentMapLight"

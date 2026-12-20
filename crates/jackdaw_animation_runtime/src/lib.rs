@@ -307,7 +307,12 @@ fn bind_animation_sets(
                 );
                 continue;
             };
-            let Some(clip) = gltf.named_animations.get(def.clip.as_str()) else {
+            let Some(clip) = gltf
+                .named_animations
+                .get(def.clip.as_str())
+                .and_then(|index| gltf.animations.get(*index))
+                .map(|animation| &animation.clip)
+            else {
                 let available: Vec<&str> =
                     gltf.named_animations.keys().map(|name| &**name).collect();
                 warn!(

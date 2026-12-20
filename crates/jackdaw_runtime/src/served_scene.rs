@@ -1394,8 +1394,11 @@ mod tests {
                 .texture_descriptor
                 .format
         };
-        assert!(format(&albedo).is_srgb());
-        assert!(!format(&normal).is_srgb(), "a normal map holds linear data");
+        assert!(format(&albedo).has_srgb_suffix());
+        assert!(
+            !format(&normal).has_srgb_suffix(),
+            "a normal map holds linear data"
+        );
     }
 
     /// An edit can arrive after the document that embeds its asset and before

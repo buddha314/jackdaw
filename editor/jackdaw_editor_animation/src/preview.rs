@@ -275,7 +275,12 @@ fn start_requested_preview(world: &mut World) {
         }
         return;
     };
-    let Some(clip_handle) = gltf.named_animations.get(request.clip.as_str()).cloned() else {
+    let Some(clip_handle) = gltf
+        .named_animations
+        .get(request.clip.as_str())
+        .and_then(|index| gltf.animations.get(*index))
+        .map(|animation| animation.clip.clone())
+    else {
         let held: Vec<&str> = gltf.named_animations.keys().map(|name| &**name).collect();
         warn!(
             "animation.preview: {} holds no clip named `{}`, only {held:?}",

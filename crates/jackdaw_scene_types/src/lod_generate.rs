@@ -107,7 +107,7 @@ fn pick_values(values: &VertexAttributeValues, order: &[u32]) -> VertexAttribute
         Unorm16x2, Unorm16x4, Snorm16, Snorm16x2, Snorm16x4, Float16, Float16x2, Float16x4,
         Float32, Float32x2, Float32x3, Float32x4, Uint32, Uint32x2, Uint32x3, Uint32x4, Sint32,
         Sint32x2, Sint32x3, Sint32x4, Float64, Float64x2, Float64x3, Float64x4, Unorm8x4Bgra,
-        Unorm10_10_10_2,
+        Unorm10_10_10_2, Snorm10_10_10_2,
     }
 }
 

@@ -112,8 +112,12 @@ fn stand_in_for_source(app: &mut App, path: &'static str, clip_name: &str) {
         skins: Vec::new(),
         named_skins: HashMap::default(),
         default_scene: None,
-        animations: vec![clip.clone()],
-        named_animations: [(clip_name.into(), clip)].into_iter().collect(),
+        animations: vec![bevy::gltf::GltfAnimation {
+            name: clip_name.into(),
+            clip,
+            extras: None,
+        }],
+        named_animations: [(clip_name.into(), 0)].into_iter().collect(),
         source: None,
     };
     let handle: Handle<Gltf> = app.world().resource::<AssetServer>().load(path);

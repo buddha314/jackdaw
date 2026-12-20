@@ -154,7 +154,8 @@ def physics_probe():
     manifest = tomllib.loads((ROOT / 'integrations/physics/Cargo.toml').read_text())
     deps = {name: spec for name, spec in manifest['workspace']['dependencies'].items()
             if name.startswith('avian')}
-    return 'physics', deps, {}
+    # A patch applies only at the root being built, so the probe repeats them.
+    return 'physics', deps, manifest.get('patch', {}).get('crates-io', {})
 
 
 def forks_probe(path):

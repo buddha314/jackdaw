@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bevy::asset::LoadState;
 use bevy::camera::primitives::{Aabb, MeshAabb};
-use bevy::gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode};
+use bevy::gltf::Gltf;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 
@@ -43,68 +43,58 @@ pub struct FlatModel {
 /// be redone when the rest arrived.
 pub fn flatten_gltf(
     gltf: &Gltf,
-    nodes: &Assets<GltfNode>,
-    meshes: &Assets<GltfMesh>,
     mesh_assets: &Assets<Mesh>,
     server: &AssetServer,
 ) -> Option<FlatModel> {
-    flatten_gltf_nodes(gltf, nodes, meshes, mesh_assets, server, None)
+    flatten_gltf_nodes(gltf, mesh_assets, server, None)
 }
 
 /// The parts [`flatten_gltf`] finds, kept to those under the nodes named in
 /// `only`, each node with everything below it, when `only` is given.
 pub fn flatten_gltf_nodes(
     gltf: &Gltf,
-    nodes: &Assets<GltfNode>,
-    meshes: &Assets<GltfMesh>,
     mesh_assets: &Assets<Mesh>,
     server: &AssetServer,
     only: Option<&[String]>,
 ) -> Option<FlatModel> {
-    let mut child_ids = HashSet::new();
+    let mut child_nodes = HashSet::new();
     let mut needs_instance = !gltf.skins.is_empty() || gltf.scenes.len() > 1;
-    for handle in &gltf.nodes {
-        let node = nodes.get(handle)?;
+    for node in &gltf.nodes {
         needs_instance |= node.skin.is_some() || node.is_animation_root;
-        for child in &node.children {
-            child_ids.insert(child.id());
-        }
+        child_nodes.extend(node.children.iter().copied());
     }
 
-    let material_names: HashMap<AssetId<GltfMaterial>, String> = gltf
+    let material_names: HashMap<usize, String> = gltf
         .named_materials
         .iter()
-        .map(|(name, handle)| (handle.id(), name.to_string()))
+        .map(|(name, index)| (*index, name.to_string()))
         .collect();
     let mut parts = Vec::new();
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
-    let mut pending: Vec<(Handle<GltfNode>, Transform, bool)> = gltf
-        .nodes
-        .iter()
-        .filter(|handle| !child_ids.contains(&handle.id()))
-        .map(|handle| (handle.clone(), Transform::IDENTITY, only.is_none()))
+    let mut pending: Vec<(usize, Transform, bool)> = (0..gltf.nodes.len())
+        .filter(|index| !child_nodes.contains(index))
+        .map(|index| (index, Transform::IDENTITY, only.is_none()))
         .collect();
 
-    while let Some((handle, parent, above)) = pending.pop() {
-        let node = nodes.get(&handle)?;
+    while let Some((index, parent, above)) = pending.pop() {
+        let node = gltf.nodes.get(index)?;
         let local = parent * node.transform;
         let kept = above || only.is_some_and(|only| only.contains(&node.name));
         for child in &node.children {
-            pending.push((child.clone(), local, kept));
+            pending.push((*child, local, kept));
         }
         if !kept {
             continue;
         }
-        let Some(mesh_handle) = &node.mesh else {
+        let Some(mesh_index) = node.mesh else {
             continue;
         };
-        let mesh = meshes.get(mesh_handle)?;
+        let mesh = gltf.meshes.get(mesh_index)?;
         for primitive in &mesh.primitives {
             let material = primitive
                 .material
-                .as_ref()
-                .and_then(|handle| standard_material(server, handle))
+                .and_then(|index| standard_material(server, &primitive.mesh, index))
                 .unwrap_or_default();
             let mesh_asset = mesh_assets.get(&primitive.mesh)?;
             needs_instance |= mesh_asset.has_morph_targets();
@@ -125,8 +115,7 @@ pub fn flatten_gltf_nodes(
             max = max.max(centre + radius);
             let material_name = primitive
                 .material
-                .as_ref()
-                .and_then(|handle| material_names.get(&handle.id()).cloned());
+                .and_then(|index| material_names.get(&index).cloned());
             parts.push(ModelPart {
                 mesh: primitive.mesh.clone(),
                 material,
@@ -168,18 +157,23 @@ fn generated_parts(mut model: FlatModel, level: usize, server: &AssetServer) -> 
     model
 }
 
-/// The `StandardMaterial` the glTF loader wrote beside a primitive's
-/// `GltfMaterial`, under the same asset path with a `/std` label.
+/// The `StandardMaterial` the glTF loader wrote for the file's material
+/// `index`, beside the `mesh` that wears it.
 ///
-/// `None` for a primitive whose material has no path to hang that label on,
-/// which the caller draws with the default material.
+/// `None` for a mesh with no path to hang the material's label on, which the
+/// caller draws with the default material.
 pub fn standard_material(
     server: &AssetServer,
-    material: &Handle<GltfMaterial>,
+    mesh: &Handle<Mesh>,
+    index: usize,
 ) -> Option<Handle<StandardMaterial>> {
-    let path = material.path()?;
-    let label = path.label()?;
-    Some(server.load(path.clone_owned().with_label(format!("{label}/std"))))
+    let path = mesh.path()?;
+    Some(
+        server.load(
+            path.clone_owned()
+                .with_label(format!("Material{index}/std")),
+        ),
+    )
 }
 
 /// The asset path of the model a [`GltfSource`](crate::GltfSource) names, as
@@ -318,14 +312,10 @@ fn resolve_model_parts(
     parts: ResMut<ModelParts>,
     server: Option<Res<AssetServer>>,
     gltfs: Option<Res<Assets<Gltf>>>,
-    nodes: Option<Res<Assets<GltfNode>>>,
-    meshes: Option<Res<Assets<GltfMesh>>>,
     mesh_assets: Option<Res<Assets<Mesh>>>,
     imports: Option<Res<crate::model_import::ModelLodIndex>>,
 ) {
-    let (Some(server), Some(gltfs), Some(nodes), Some(meshes), Some(mesh_assets)) =
-        (server, gltfs, nodes, meshes, mesh_assets)
-    else {
+    let (Some(server), Some(gltfs), Some(mesh_assets)) = (server, gltfs, mesh_assets) else {
         return;
     };
     if parts.loading.is_empty() {
@@ -363,16 +353,7 @@ fn resolve_model_parts(
         let only = split_nodes_key(&path).1;
         let model = gltfs
             .get(&handle)
-            .and_then(|gltf| {
-                flatten_gltf_nodes(
-                    gltf,
-                    &nodes,
-                    &meshes,
-                    &mesh_assets,
-                    &server,
-                    only.as_deref(),
-                )
-            })
+            .and_then(|gltf| flatten_gltf_nodes(gltf, &mesh_assets, &server, only.as_deref()))
             .map(|model| match split_generated_key(&path) {
                 Some((_, level)) => generated_parts(model, level, &server),
                 None => model,

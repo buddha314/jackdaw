@@ -188,13 +188,7 @@ impl ModelLoader {
             return;
         }
         let mut primitives = Vec::new();
-        for (mesh_index, mesh) in gltf.meshes.iter().enumerate() {
-            let Some(gltf_mesh) = load_context
-                .get_labeled_by_id(mesh)
-                .and_then(|asset| asset.get::<bevy::gltf::GltfMesh>())
-            else {
-                continue;
-            };
+        for (mesh_index, gltf_mesh) in gltf.meshes.iter().enumerate() {
             for primitive in 0..gltf_mesh.primitives.len() {
                 primitives.push(
                     bevy::gltf::GltfAssetLabel::Primitive {

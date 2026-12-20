@@ -187,10 +187,18 @@ fn source_holding(app: &mut App, clips: &[(&str, Handle<AnimationClip>)]) -> Han
         skins: Vec::new(),
         named_skins: HashMap::default(),
         default_scene: None,
-        animations: clips.iter().map(|(_, clip)| clip.clone()).collect(),
+        animations: clips
+            .iter()
+            .map(|(name, clip)| bevy::gltf::GltfAnimation {
+                name: (*name).into(),
+                clip: clip.clone(),
+                extras: None,
+            })
+            .collect(),
         named_animations: clips
             .iter()
-            .map(|(name, clip)| ((*name).into(), clip.clone()))
+            .enumerate()
+            .map(|(index, (name, _))| ((*name).into(), index))
             .collect(),
         source: None,
     };

@@ -382,7 +382,6 @@ impl Plugin for EditorCorePlugin {
             app.add_plugins(jackdaw_input::InputActionPlugin);
         }
         app.init_state::<AppState>();
-        jackdaw_runtime::propagate_into_reused_indices(app);
         // A game whose own UI is built on feathers adds the group itself,
         // and the editor loads that game's plugin into this app. Adding a
         // plugin twice is a panic, so the editor takes each of these only
