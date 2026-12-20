@@ -2,10 +2,12 @@ use std::path::{Path, PathBuf};
 
 use bevy::text::{FontSize, FontSourceTemplate};
 use bevy::{
+    feathers::controls::FeathersScrollbar,
     input_focus::InputFocus,
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures_lite::future},
     ui::InteractionDisabled,
+    ui_widgets::ControlOrientation,
     window::{PrimaryWindow, RawHandleWrapper},
 };
 use jackdaw_feathers::{
@@ -530,6 +532,7 @@ pub(crate) fn transition_to_editor(world: &mut World, root: PathBuf) {
     match plan {
         None | Some(jackdaw_editor_core::restart::OpenPlan::Here) => {}
         Some(jackdaw_editor_core::restart::OpenPlan::Reopen) => {
+            crate::launcher::prepared_build::stop_for_handoff(world);
             reopen_in_new_process(root);
             return;
         }
@@ -1623,10 +1626,21 @@ fn show_package_picker_card(
     };
     list.insert(ChildOf(list_shell));
     let list = list.id();
-    world.spawn((
-        jackdaw_feathers::scroll::scrollbar(list),
-        ChildOf(list_shell),
-    ));
+    match world.spawn_scene(bsn! {
+        @FeathersScrollbar {
+            @target: {list},
+            @orientation: {ControlOrientation::Vertical},
+        }
+        Node {
+            width: px(tokens::SCROLLBAR_WIDTH),
+            flex_shrink: 0.0,
+        }
+    }) {
+        Ok(mut bar) => {
+            bar.insert(ChildOf(list_shell));
+        }
+        Err(error) => error!("the package list scrollbar did not spawn: {error}"),
+    }
 
     for name in candidates {
         let Ok(mut row) = world.spawn_scene(package_candidate_row(
@@ -1710,7 +1724,7 @@ fn package_candidate_row(name: String, root: PathBuf, allow_bevy_mismatch: bool)
                 justify_content: JustifyContent::Center,
                 border_radius: BorderRadius::all(px(tokens::BORDER_RADIUS_MD)),
             }
-            BackgroundColor(tokens::DOC_TAB_ACTIVE_BG)
+            BackgroundColor(tokens::CHIP_BG)
             Pickable::IGNORE
             Children [
                 Text(glyph)
@@ -2059,10 +2073,21 @@ pub fn open_new_project_modal(world: &mut World, kind: TemplateKind) {
             ChildOf(card_root),
         ))
         .id();
-    world.spawn((
-        jackdaw_feathers::scroll::scrollbar(card),
-        ChildOf(card_root),
-    ));
+    match world.spawn_scene(bsn! {
+        @FeathersScrollbar {
+            @target: {card},
+            @orientation: {ControlOrientation::Vertical},
+        }
+        Node {
+            width: px(tokens::SCROLLBAR_WIDTH),
+            flex_shrink: 0.0,
+        }
+    }) {
+        Ok(mut bar) => {
+            bar.insert(ChildOf(card_root));
+        }
+        Err(error) => error!("the new project scrollbar did not spawn: {error}"),
+    }
 
     // Heading
     world.spawn((
@@ -2081,7 +2106,7 @@ pub fn open_new_project_modal(world: &mut World, kind: TemplateKind) {
                     font_size: tokens::ICON_MD,
                     ..Default::default()
                 },
-                TextColor(tokens::DOC_TAB_TOOL_ACCENT),
+                TextColor(tokens::ACCENT_YELLOW),
             ),
             (
                 Text::new(heading.to_string()),
@@ -2754,6 +2779,11 @@ fn poll_new_project_tasks(
                 // closed first so the open path spawns its own
                 // progress modal if the project needs a build.
                 commands.queue(move |world: &mut World| {
+                    let (notes, warnings): (Vec<_>, Vec<_>) =
+                        warnings.into_iter().partition(NewProjectWarning::is_note);
+                    for note in &notes {
+                        info!("{note}");
+                    }
                     if warnings.is_empty() {
                         close_new_project_modal(world);
                         enter_project(world, project_path);

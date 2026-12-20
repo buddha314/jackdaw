@@ -3,19 +3,18 @@
 //! a stamp, flip and rotate of a loaded tile or stamp, and the Bucket's
 //! Contiguous toggle. Every change goes through an operator.
 
-use bevy::feathers::controls::FeathersCheckbox;
+use bevy::feathers::controls::{FeathersCheckbox, FeathersScrollbar};
 use bevy::feathers::theme::ThemedText;
 use bevy::picking::events::{PointerDragEnd, PointerDragEnter, PointerDragStart};
 use bevy::prelude::*;
 use bevy::ui::Checked;
-use bevy::ui_widgets::{Button, ValueChange};
+use bevy::ui_widgets::{Button, ControlOrientation, ValueChange};
 use jackdaw_api::DefaultArea;
 use jackdaw_api::prelude::*;
 use jackdaw_api_internal::keymap::PresetInput;
 use jackdaw_api_internal::operator::{RefreshOperatorButtons, warn_caller};
 use jackdaw_feathers::button::{ButtonOperatorCall, ButtonProps, ButtonVariant, button};
 use jackdaw_feathers::icons::Icon;
-use jackdaw_feathers::scroll::{scroll_area, scrollbar};
 use jackdaw_feathers::tokens;
 use jackdaw_panels::area::DockWindow;
 use jackdaw_scene_types::{Tilemap, TilemapLayerKind};
@@ -598,11 +597,25 @@ fn fill(world: &mut World, root: Entity) {
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            scroll_area(),
+            bevy::ui_widgets::ScrollArea,
             ChildOf(row),
         ))
         .id();
-    world.spawn((scrollbar(body), ChildOf(row)));
+    match world.spawn_scene(bsn! {
+        @FeathersScrollbar {
+            @target: {body},
+            @orientation: {ControlOrientation::Vertical},
+        }
+        Node {
+            width: px(tokens::SCROLLBAR_WIDTH),
+            flex_shrink: 0.0,
+        }
+    }) {
+        Ok(mut bar) => {
+            bar.insert(ChildOf(row));
+        }
+        Err(error) => error!("the tile palette scrollbar did not spawn: {error}"),
+    }
     if now.terrain_layer {
         let terrains = section(world, body, PaletteSection::Terrains, "Terrains");
         for terrain in &tileset.terrains {

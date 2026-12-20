@@ -163,7 +163,7 @@ pub fn answer_dialog(commands: &mut Commands, dialog: Entity, choice: DialogChoi
 
 /// A footer button, and the answer pressing it gives.
 #[derive(Component, Clone)]
-struct DialogButton(DialogChoice);
+pub struct DialogButton(pub DialogChoice);
 
 #[derive(Component, Default, Clone)]
 struct DialogCloseButton;
@@ -616,6 +616,7 @@ mod tests {
         ));
         app.init_asset::<Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.init_resource::<Answers>();
         app.add_observer(|_: On<DialogActionEvent>, mut answers: ResMut<Answers>| {
             answers.actions += 1;

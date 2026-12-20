@@ -72,6 +72,11 @@ pub use jackdaw_api_internal::{
 
 pub use jackdaw_api_internal::lifecycle::ExtensionKind;
 
+pub use jackdaw_panels::{
+    DockAreas, DockLayout, LayoutError, LayoutGroup, LayoutRepair, LayoutSplit, LayoutTab,
+    SavedDock, WorkspaceDescriptor,
+};
+
 pub use jackdaw_api_internal::{AppState, BackgroundTask, EditorEntity};
 
 /// The editor's selection. Read [`Selection`](selection::Selection) or query
@@ -202,6 +207,9 @@ pub mod ui {
     };
     pub use jackdaw_feathers::icons::Icon;
 
+    /// Tells a chip's `ValueChange<f32>` apart: a drag tick to preview, a
+    /// value to commit, or a blur or Escape that changed nothing.
+    pub use jackdaw_feathers::number_input::{NumberEdit, NumberEdits};
     /// Fields for a tool's row on the options bar above the viewport.
     pub use jackdaw_feathers::options_bar::{spawn_checkbox, spawn_hint, spawn_scrub_chip};
     pub use jackdaw_feathers::slider_row::FieldKind;
@@ -219,10 +227,9 @@ pub mod ui {
         confirm_radial_menu, open_radial_menu,
     };
 
-    /// Build inspector cards matching the editor's look (header bar + bordered body)
-    /// and standard field rows.
-    pub use jackdaw_feathers::inspector_card::{
-        InspectorCardEntities, InspectorCardOpts, InspectorCardRemoveButton, spawn_inspector_card,
+    /// Build cards matching the editor's look, and standard field rows.
+    pub use jackdaw_feathers::panel_card::{
+        InspectorCardEntities, InspectorCardOpts, InspectorCardRemoveItem, spawn_inspector_card,
         spawn_inspector_field_row,
     };
 
@@ -273,6 +280,7 @@ pub mod prelude {
         MenuEntryDescriptor, PanelContext, TopLevelMenu, WidgetDefinition,
         WidgetInstantiateContext, WidgetRegistry, WindowDescriptor, operator,
     };
+    pub use crate::{DockLayout, LayoutGroup, WorkspaceDescriptor};
 
     /// Helper [`SystemParam`](bevy::ecs::system::SystemParam) for
     /// operators that need to read or cancel the active modal.

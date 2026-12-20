@@ -17,10 +17,12 @@ fn the_2d_workspace_docks_the_tile_palette() {
         .get("2d")
         .expect("the 2D workspace is registered");
     assert_eq!(workspace.name, "2D");
-    let windows: Vec<String> = workspace
-        .tree
-        .leaves()
-        .flat_map(|(_, leaf)| leaf.tabs().map(|(window, _)| window.to_string()))
+    let layout = (workspace.dock.as_ref())
+        .expect("the 2D workspace has a dock")
+        .layout()
+        .expect("a readable layout");
+    let windows: Vec<String> = (layout.groups().into_iter())
+        .flat_map(|group| group.tabs.iter().map(|tab| tab.window_id.clone()))
         .collect();
     for id in [
         jackdaw::viewport::VIEWPORT_WINDOW_ID,

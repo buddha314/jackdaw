@@ -4,6 +4,7 @@
 
 use crate::util;
 
+use bevy::ui_widgets::NumericValue;
 use bevy::{prelude::*, sprite::Anchor, ui_widgets::ValueChange};
 use jackdaw::commands::CommandHistory;
 use jackdaw::inspector::sprite_card::{
@@ -14,7 +15,6 @@ use jackdaw::selection::Selection;
 use jackdaw_api::prelude::*;
 use jackdaw_feathers::button::ButtonClickEvent;
 use jackdaw_feathers::combobox::ComboBoxChangeEvent;
-use jackdaw_feathers::number_input::ScrubNumberInputValue;
 
 const SPRITE: &str = "bevy_sprite::sprite::Sprite";
 const ANCHOR: &str = "bevy_sprite::sprite::Anchor";
@@ -334,8 +334,8 @@ fn apply_ppu(app: &mut App, ppu: f64) {
 
 fn ppu_shown(app: &mut App) -> f64 {
     let input = one::<SpritePpuInput>(app);
-    match app.world().get::<ScrubNumberInputValue>(input) {
-        Some(ScrubNumberInputValue::F64(value)) => *value,
+    match app.world().get::<NumericValue>(input) {
+        Some(NumericValue::F64(value)) => *value,
         other => panic!("an f64 value, not {other:?}"),
     }
 }
@@ -586,13 +586,22 @@ fn flip_x_and_flip_y_are_a_pair_in_one_flip_row() {
     assert!(flipped.flip_y && !flipped.flip_x, "the Y box flips Y only");
 }
 
-/// The width of the label column of the row holding `entity`.
-fn label_width(app: &mut App, entity: Entity) -> Val {
+/// How the row holding `entity` lays out its label: the row's direction and
+/// the label's color.
+fn label_shape(app: &mut App, entity: Entity) -> (FlexDirection, Color) {
     let row = row_of(app, entity);
+    let direction = app
+        .world()
+        .get::<Node>(row)
+        .map_or(FlexDirection::Row, |node| node.flex_direction);
     let mut stack = vec![row];
     while let Some(at) = stack.pop() {
         if app.world().get::<Text>(at).is_some() {
-            return app.world().get::<Node>(at).map_or(Val::Auto, |n| n.width);
+            let color = app
+                .world()
+                .get::<TextColor>(at)
+                .map_or(Color::NONE, |c| c.0);
+            return (direction, color);
         }
         if let Some(children) = app.world().get::<Children>(at) {
             stack.extend(children.iter().rev());
@@ -602,13 +611,20 @@ fn label_width(app: &mut App, entity: Entity) -> Val {
 }
 
 #[test]
-fn the_colour_row_shares_the_label_column_of_the_other_rows() {
+fn the_color_row_labels_itself_like_the_other_rows() {
     let (mut app, _dir, _sprite) = app_with_sprite();
     let anchor = one::<SpriteAnchorCombo>(&mut app);
     let swatch = one::<bevy::feathers::controls::ColorSwatchValue>(&mut app);
-    let column = label_width(&mut app, anchor);
-    assert_eq!(column, Val::Px(jackdaw_feathers::tokens::FIELD_LABEL_WIDTH));
-    assert_eq!(label_width(&mut app, swatch), column);
+    let shape = label_shape(&mut app, anchor);
+    assert_eq!(
+        shape,
+        (
+            FlexDirection::Column,
+            jackdaw_feathers::tokens::TEXT_TERTIARY
+        ),
+        "a row puts its label above the control",
+    );
+    assert_eq!(label_shape(&mut app, swatch), shape);
 }
 
 fn op_buttons(app: &mut App) -> Vec<(Entity, String)> {

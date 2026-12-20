@@ -104,10 +104,18 @@ fn source_holding(app: &mut App, clips: &[(&str, Handle<AnimationClip>)]) -> Han
         skins: Vec::new(),
         named_skins: HashMap::default(),
         default_scene: None,
-        animations: clips.iter().map(|(_, clip)| clip.clone()).collect(),
+        animations: clips
+            .iter()
+            .map(|(name, clip)| bevy::gltf::GltfAnimation {
+                name: (*name).into(),
+                clip: clip.clone(),
+                extras: None,
+            })
+            .collect(),
         named_animations: clips
             .iter()
-            .map(|(name, clip)| ((*name).into(), clip.clone()))
+            .enumerate()
+            .map(|(index, (name, _))| ((*name).into(), index))
             .collect(),
         source: None,
     };
@@ -221,7 +229,13 @@ fn state_weight(app: &App, root: Entity, state: &str) -> f32 {
         .expect("the graph is bound");
     let graphs = app.world().resource::<Assets<BlendGraph>>();
     let graph = graphs.get(&bound.graph).expect("the compiled graph");
-    graph[bound.node(state).expect("the state compiled")].weight
+    let player = app
+        .world()
+        .get::<AnimationPlayer>(bound.player)
+        .expect("the skeleton carries a player");
+    let node = bound.node(state).expect("the state compiled");
+    let played = player.animation(node).map_or(1.0, ActiveAnimation::weight);
+    graph[node].weight * played
 }
 
 /// The clip a compiled state plays.
@@ -1060,8 +1074,11 @@ fn a_graph_file_in_another_folder_loads_under_a_plain_bsn_name() {
         .add_plugins(bevy::animation::AnimationPlugin)
         .add_plugins(AnimationRuntimePlugin);
 
-    let handle: Handle<AnimationGraphAsset> =
-        app.world().resource::<AssetServer>().load("rigs/hero.bsn");
+    let handle = jackdaw_animation_runtime::load_animation_graph(
+        app.world().resource::<AssetServer>(),
+        &app.world().resource::<AppTypeRegistry>().0,
+        "rigs/hero.bsn",
+    );
     let mut loaded = None;
     for _ in 0..200 {
         app.update();

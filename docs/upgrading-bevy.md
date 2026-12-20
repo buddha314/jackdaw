@@ -21,8 +21,9 @@ Bevy main ──▶ avian forks (ceiling) ──▶ buddha314/jackdaw main ─�
 | --- | --- | --- | --- |
 | Jackdaw | `buddha314/jackdaw` main | everything | yes |
 | Jackdaw upstream | `jbuehler23/jackdaw` main | merged into ours | **never** (read-only, AGENTS.md) |
-| avian2d/avian3d for the Physics module | `jbuehler23/avian` `bevy-main` (with its own `bevy_heavy`, `bevy_transform_interpolation`, `glam_matrix_extras` forks) | `integrations/physics` | **never** |
-| avian3d + helpers + `bevy_mod_outline` for games | `buddha314/{avian,bevy_heavy,bevy_transform_interpolation,glam_matrix_extras,bevy_mod_outline}` `bevy-main` | games, via `[patch.crates-io]` | yes |
+| avian2d/avian3d for the Physics module | `buddha314/avian` `jackdaw-module`: `jbuehler23/avian` `bevy-main` plus our ports | `integrations/physics` | yes |
+| Their helpers | `jbuehler23/{bevy_heavy,bevy_transform_interpolation,glam_matrix_extras,glamx}` `bevy-main` | `integrations/physics` | **never** |
+| avian3d + helpers + `bevy_mod_outline` for games | `buddha314/{avian,bevy_heavy,bevy_transform_interpolation,glam_matrix_extras,glamx,bevy_mod_outline}` `bevy-main` | games, via `[patch.crates-io]` | yes |
 | Their generator | `stubby-music/tools/bevy_main_forks.py` + `bevy_main_forks.json` | regenerates the buddha314 branches from each release | — |
 
 **We may fork more when needed** (user direction, 2026-11-25): avian's own
@@ -80,11 +81,13 @@ upstream avian or parry, which usually catch up within days of a Bevy bump.
 2. **Fork under buddha314 only** (`gh repo fork <upstream> --clone=false`), on a
    `bevy-main` branch. Changes are mechanical: version bumps and API renames. If a
    fix needs a design decision, it belongs upstream: wait for it.
-3. **Wire it in with `[patch]`, not by editing dependency lines.** Games already
-   use `[patch.crates-io]`. For Jackdaw's Physics module, add
-   `[patch."https://github.com/jbuehler23/avian"]` (or `[patch.crates-io]` for
-   `parry3d`) to `integrations/physics/Cargo.toml`. That leaves upstream's own
-   lines untouched, so upstream merges stay clean.
+3. **Wire it in.** Games use `[patch.crates-io]`. Jackdaw's Physics module takes
+   avian from `buddha314/avian` `jackdaw-module`: merge `jbuehler23/avian`
+   `bevy-main` into that branch and commit the port on it. The source is named in
+   `integrations/physics/Cargo.toml`, `crates/jackdaw_project_build/src/modules.json`
+   and `FORKS` in `xtask/src/git_deps.rs`. Once jbuehler23's branch has the same
+   port, take upstream's lines back. A crate only reached through others (`glamx`)
+   goes in that workspace's `[patch.crates-io]`.
 4. **Make `bevy_main_forks.py` keep it.** That script rebuilds each branch from
    the release in `bevy_main_forks.json` (`base`) and **force-pushes**, so a
    hand-made commit on `bevy-main` disappears on the next game sync. Put the port
@@ -172,6 +175,46 @@ Our pin may now be ahead of, or behind, upstream's.
   the same change and keeps our diff from upstream small.
 
 ## Log
+
+### 2026-12-19: Bevy `526f9e40` → `12d8cb54` (Bevy main's tip)
+
+- Merged upstream Jackdaw `dd278df3` (44 commits, its pin `3bd7fa05`), then went on
+  to the tip. rust 1.99.0 → **1.100.0**, glam 0.33 → 0.34, wgpu 30 → 31.
+- **There is no ceiling below the tip any more**: both fork sets build there with
+  the ports below. Walls passed, in order:
+  - glam 0.34 (`098a4bfb1`): `glamx` moves to it and everything else follows.
+    parry needs no fork; `glam` 0.33 stays in the lock only through avian's `obvhs`.
+    `buddha314/glamx` is new, and `glam_matrix_extras` 0.4.0 is ported.
+  - Transform propagation in one system (`811cbbdad`, #26229): avian and
+    `lightyear_avian3d` named the systems it replaced.
+  - wgpu 31 (`538d9c128`): `bevy_mod_outline`.
+- `scripts/bevy_ceiling.py`: the physics probe now applies the workspace's
+  `[patch.crates-io]`; without it every commit past glam 0.34 looked broken.
+- Port:
+  - glTF (#26929): nodes, meshes and materials are values in `Gltf`, and its name
+    maps hold indices. Model parts, generated LODs and animation clips.
+  - `TransformTreeChanged` is gone, and with it our reused-entity-index workaround
+    (`propagate_into_reused_indices`). Its test
+    (`jackdaw_runtime/tests/replaced_children_transforms.rs`) stays.
+  - wgpu 31: `TextureFormat::has_srgb_suffix`, vertex format `Snorm10_10_10_2`.
+- **Changes that compile and still break behaviour** (check games for these too):
+  - Animation is weighed in `PreUpdate` and applied in a new `AnimationApply`
+    schedule before `PostUpdate` (#26547). A state change in `Update` drew one frame
+    with both clips in full: `play_crossfaded` weighs that frame. A system that poses
+    or seeks before animation belongs in `AnimationApply`, before
+    `AnimationApplySystems::Prepare`.
+  - A player's weight for a blend node now counts (#26341). Our graphs wrote the same
+    weight into the graph asset, which squared it.
+  - An asset loader is chosen by file extension alone, never by the type asked for: a
+    loader with no `extensions` is only reached through a `.meta`.
+  - Feathers number fields step with the arrow keys themselves, so `step_on_arrow` is
+    gone. Feathers icons are SVG: a test app that spawns them needs
+    `init_asset::<bevy::image::Svg>()`, and `bevy_feathers` no longer turns on `png`.
+- Verified: `xtask integration` 7828/7829; physics 49/49; navmesh 69/69; clippy clean.
+- Known-failing, as before: `operators::tileset_browser::the_packed_copy_and_its_tileset_are_pictured_as_a_plain_sheet`.
+  The other four listed below pass now.
+- Rollback: revert the merge; the games' old `Cargo.lock`s name fork commits kept by
+  the `bevy-526f9e40` tag in each buddha314 fork.
 
 ### 2026-11-25: Bevy `c9c397ba` → `526f9e40` (the ceiling)
 

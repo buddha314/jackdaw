@@ -6,8 +6,9 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use bevy::feathers::controls::FeathersScrollbar;
 use bevy::prelude::*;
-use bevy::ui_widgets::observe;
+use bevy::ui_widgets::{ControlOrientation, observe};
 use jackdaw_api::prelude::*;
 use jackdaw_api::{
     DefaultArea,
@@ -293,11 +294,7 @@ fn build_game_output_window(world: &mut World, parent: Entity) {
                 },
                 children![(
                     GameOutputFilter,
-                    text_edit::text_edit(
-                        TextEditProps::default()
-                            .with_placeholder("Filter")
-                            .allow_empty()
-                    ),
+                    text_edit::text_edit(TextEditProps::default().with_placeholder("Filter")),
                 )],
             ),
             Node {
@@ -334,7 +331,7 @@ fn build_game_output_window(world: &mut World, parent: Entity) {
     let list = world
         .spawn((
             GameOutputList::default(),
-            jackdaw_feathers::scroll::scroll_area(),
+            bevy::ui_widgets::ScrollArea,
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
@@ -349,7 +346,21 @@ fn build_game_output_window(world: &mut World, parent: Entity) {
             ChildOf(body),
         ))
         .id();
-    world.spawn((jackdaw_feathers::scroll::scrollbar(list), ChildOf(body)));
+    match world.spawn_scene(bsn! {
+        @FeathersScrollbar {
+            @target: {list},
+            @orientation: {ControlOrientation::Vertical},
+        }
+        Node {
+            width: px(tokens::SCROLLBAR_WIDTH),
+            flex_shrink: 0.0,
+        }
+    }) {
+        Ok(mut bar) => {
+            bar.insert(ChildOf(body));
+        }
+        Err(error) => error!("the game output scrollbar did not spawn: {error}"),
+    }
     world.spawn((
         GameOutputNewBelow,
         small_text("New lines below", tokens::TEXT_PRIMARY),
@@ -523,17 +534,15 @@ fn sync_game_output(world: &mut World, mut last_pass: Local<Option<Instant>>) {
 /// Whether the Game Output window is the tab on show in its dock. A window
 /// the dock tree does not hold counts as shown.
 fn window_in_front(world: &World) -> bool {
-    let Some(tree) = world.get_resource::<jackdaw_panels::tree::DockTree>() else {
+    let Some(dock) = jackdaw_panels::DockView::of(world) else {
         return true;
     };
-    let Some(leaf) = tree.find_leaf_with_window(GAME_OUTPUT_WINDOW_ID) else {
+    let Some(tab) = dock.window_tab(GAME_OUTPUT_WINDOW_ID) else {
         return true;
     };
-    let Some(dock) = tree.get(leaf).and_then(|node| node.as_leaf()) else {
-        return true;
-    };
-    dock.tabs()
-        .any(|(window, tab)| window == GAME_OUTPUT_WINDOW_ID && dock.active == Some(tab))
+    dock.group_front(tab)
+        .and_then(|front| dock.window_of(front))
+        == Some(GAME_OUTPUT_WINDOW_ID)
 }
 
 fn sync_list(

@@ -117,9 +117,9 @@ impl DocumentTwinReader {
         let mut bytes = Vec::new();
         {
             let read = if meta {
-                self.inner.read_meta(CowArc::Borrowed(twin.as_path())).await
+                self.inner.read_meta(CowArc::Borrowed(&twin)).await
             } else {
-                self.inner.read(CowArc::Borrowed(twin.as_path())).await
+                self.inner.read(CowArc::Borrowed(&twin)).await
             };
             let Ok(mut reader) = read else {
                 return Err(missing);

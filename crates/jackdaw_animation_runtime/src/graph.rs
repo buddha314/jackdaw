@@ -19,7 +19,7 @@ use bevy::{
         graph::{BlendGraph, BlendGraphHandle, BlendNodeIndex},
         transition::AnimationTransitions,
     },
-    asset::{AssetLoader, LoadContext, io::Reader},
+    asset::{AssetLoader, AssetPath, LoadContext, io::Reader},
     gltf::Gltf,
     prelude::*,
     reflect::{FromReflect, TypePath, TypeRegistry, TypeRegistryArc},
@@ -478,20 +478,68 @@ impl AssetLoader for AnimationGraphLoader {
         _settings: &Self::Settings,
         load_context: &mut LoadContext<'_>,
     ) -> Result<Self::Asset, Self::Error> {
-        let mut bytes = Vec::new();
-        reader
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|err| AnimationGraphLoadError::Io(err.to_string()))?;
-        let text = jackdaw_bsn::document_text_from_bytes(&bytes, load_context.path().path())
-            .map_err(|err| AnimationGraphLoadError::Parse(err.to_string()))?;
-        let def = parse_animation_graph(&text, &self.registry.read())?;
-        Ok(AnimationGraphAsset { def })
+        read_graph(reader, load_context.path().path(), &self.registry).await
     }
 
     fn extensions(&self) -> &[&str] {
-        &["animgraph.bsn", "animgraph.bsb"]
+        GRAPH_EXTENSIONS
     }
+}
+
+/// The extensions [`AnimationGraphLoader`] claims.
+const GRAPH_EXTENSIONS: &[&str] = &["animgraph.bsn", "animgraph.bsb"];
+
+async fn read_graph(
+    reader: &mut dyn Reader,
+    path: &std::path::Path,
+    registry: &TypeRegistryArc,
+) -> Result<AnimationGraphAsset, AnimationGraphLoadError> {
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|err| AnimationGraphLoadError::Io(err.to_string()))?;
+    let text = jackdaw_bsn::document_text_from_bytes(&bytes, path)
+        .map_err(|err| AnimationGraphLoadError::Parse(err.to_string()))?;
+    let def = parse_animation_graph(&text, &registry.read())?;
+    Ok(AnimationGraphAsset { def })
+}
+
+/// Load the graph file at `path`.
+///
+/// The asset server picks a loader by the file's extension alone, so only a
+/// file named `<name>.animgraph.bsn` or `.animgraph.bsb` reaches
+/// [`AnimationGraphLoader`]. A graph file under any other name says what it
+/// is in its header and is read here instead; it is not reloaded when the
+/// file changes.
+pub fn load_animation_graph(
+    asset_server: &AssetServer,
+    registry: &TypeRegistryArc,
+    path: &str,
+) -> Handle<AnimationGraphAsset> {
+    let asset_path = AssetPath::parse(path).into_owned();
+    let named_as_graph = asset_path.path().file_name().is_some_and(|name| {
+        let name = name.to_string_lossy();
+        GRAPH_EXTENSIONS
+            .iter()
+            .any(|extension| name.ends_with(&format!(".{extension}")))
+    });
+    if named_as_graph {
+        return asset_server.load(asset_path);
+    }
+    let server = asset_server.clone();
+    let registry = registry.clone();
+    asset_server.add_async(async move {
+        let source = server
+            .get_source(asset_path.source())
+            .map_err(|err| AnimationGraphLoadError::Io(err.to_string()))?;
+        let mut reader = source
+            .reader()
+            .read(asset_path.path_cow())
+            .await
+            .map_err(|err| AnimationGraphLoadError::Io(err.to_string()))?;
+        read_graph(&mut *reader, asset_path.path(), &registry).await
+    })
 }
 
 /// Read the [`AnimationGraphDef`] a BSN document carries as its root.
@@ -615,6 +663,7 @@ pub(crate) struct AnimationGraphUnread;
 pub(crate) fn bind_animation_graphs(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
+    registry: Res<AppTypeRegistry>,
     assets: Res<Assets<AnimationGraphAsset>>,
     gltfs: Res<Assets<Gltf>>,
     clips: Res<Assets<AnimationClip>>,
@@ -642,7 +691,11 @@ pub(crate) fn bind_animation_graphs(
         let Some(source) = source else {
             commands
                 .entity(entity)
-                .insert(AnimationGraphSource(asset_server.load(&graph_ref.path)));
+                .insert(AnimationGraphSource(load_animation_graph(
+                    &asset_server,
+                    &registry.0,
+                    &graph_ref.path,
+                )));
             continue;
         };
         let Some(def) = assets.get(&source.0).map(|asset| &asset.def) else {
@@ -964,7 +1017,12 @@ fn resolve_clip(
         );
         return None;
     };
-    let Some(handle) = gltf.named_animations.get(clip_ref.clip.as_str()) else {
+    let Some(handle) = gltf
+        .named_animations
+        .get(clip_ref.clip.as_str())
+        .and_then(|index| gltf.animations.get(*index))
+        .map(|animation| &animation.clip)
+    else {
         let available: Vec<&str> = gltf.named_animations.keys().map(|name| &**name).collect();
         warn!(
             "animation state `{state}` wants clip `{}`, and its source holds {available:?}",
@@ -977,10 +1035,6 @@ fn resolve_clip(
 }
 
 /// Starts a state, fading out whatever it replaces.
-///
-/// A blend's weight is read off the graph asset rather than the player, so a
-/// blend faded in starts at nothing here and rides the fade the player runs;
-/// one that replaces its predecessor outright takes the whole pose at once.
 fn enter_state(
     bound: &BoundState,
     crossfade: Duration,
@@ -992,11 +1046,9 @@ fn enter_state(
     } else {
         RepeatAnimation::Never
     };
-    let active = transitions.play(player, bound.node, crossfade);
-    active.set_repeat(repeat).set_speed(bound.speed);
-    if bound.blend {
-        active.set_weight(if crossfade.is_zero() { 1.0 } else { 0.0 });
-    }
+    crate::play_crossfaded(player, transitions, bound.node, crossfade)
+        .set_repeat(repeat)
+        .set_speed(bound.speed);
 }
 
 /// The first transition out of `current` that both its conditions and its exit
@@ -1093,7 +1145,7 @@ fn ran_out(player: &AnimationPlayer, bound: &BoundState) -> bool {
 }
 
 /// Writes the weights the states in play ask for: the mix inside each blend,
-/// and the share of the pose the blend itself takes.
+/// and whether the blend itself takes part.
 fn write_weights(
     bound: &AnimationGraphBound,
     params: &AnimationParams,
@@ -1104,9 +1156,11 @@ fn write_weights(
     for state in bound.states.iter().filter(|state| state.blend) {
         shares.push((
             state.node,
-            player
-                .animation(state.node)
-                .map_or(0.0, ActiveAnimation::weight),
+            if player.animation(state.node).is_some() {
+                1.0
+            } else {
+                0.0
+            },
         ));
         let mix = blend_weights(&state.clips, params.float(&state.parameter));
         for (clip, weight) in state.clips.iter().zip(mix) {
@@ -1118,9 +1172,10 @@ fn write_weights(
     if shares.is_empty() {
         return;
     }
-    // A blend's weight is read off the graph asset rather than the player, and
-    // the topology never changes, so the write is untracked: no threading of
-    // the graph has to be redone for a weight.
+    // The player's weight for a blend scales the graph's, and a blend it is not
+    // playing counts in full, so the graph's weight switches those off. The
+    // topology never changes, so the write is untracked: no threading of the
+    // graph has to be redone for a weight.
     let Some(graph) = graphs.get_mut_untracked(&bound.graph) else {
         return;
     };

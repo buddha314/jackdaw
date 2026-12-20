@@ -187,10 +187,18 @@ fn source_holding(app: &mut App, clips: &[(&str, Handle<AnimationClip>)]) -> Han
         skins: Vec::new(),
         named_skins: HashMap::default(),
         default_scene: None,
-        animations: clips.iter().map(|(_, clip)| clip.clone()).collect(),
+        animations: clips
+            .iter()
+            .map(|(name, clip)| bevy::gltf::GltfAnimation {
+                name: (*name).into(),
+                clip: clip.clone(),
+                extras: None,
+            })
+            .collect(),
         named_animations: clips
             .iter()
-            .map(|(name, clip)| ((*name).into(), clip.clone()))
+            .enumerate()
+            .map(|(index, (name, _))| ((*name).into(), index))
             .collect(),
         source: None,
     };
@@ -345,13 +353,22 @@ fn setting_a_state_plays_its_clip_and_fades_the_previous_one_over_the_transition
             .get_main_animation(),
         Some(walk),
     );
-    let fading = app
-        .world()
-        .get::<AnimationPlayer>(armature)
-        .unwrap()
-        .animation(idle)
-        .expect("the state being replaced is still playing while it fades")
-        .weight();
+    let weights = |app: &App| {
+        let player = app.world().get::<AnimationPlayer>(armature).unwrap();
+        [idle, walk].map(|node| {
+            player
+                .animation(node)
+                .expect("both states play while one fades into the other")
+                .weight()
+        })
+    };
+    assert_eq!(
+        weights(&app),
+        [1.0, 0.0],
+        "a transition starts from the pose it leaves"
+    );
+    step(&mut app, millis(100));
+    let [fading, _] = weights(&app);
     assert!(
         (0.0..1.0).contains(&fading),
         "a fifth of the way through the transition the old state is part-weight: {fading}"
@@ -934,7 +951,7 @@ fn a_clip_shorter_than_the_frame_running_it_still_fires_its_marker() {
     let fired = fired_names(&app);
     assert_eq!(
         fired,
-        vec!["tick".to_string(); 5],
+        vec!["tick".to_string(); 6],
         "a frame that laps a clip more than once leaves the playhead where it \
          found it, and the marker it swept past must still send: {fired:?}"
     );

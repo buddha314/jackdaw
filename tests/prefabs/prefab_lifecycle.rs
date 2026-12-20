@@ -2536,12 +2536,6 @@ fn load_scene_from_jsn_backfills_transform_require_chain() {
             .is_some(),
         "spawn path backfills GlobalTransform when Transform is reflected in",
     );
-    assert!(
-        app.world()
-            .get::<bevy::transform::components::TransformTreeChanged>(e)
-            .is_some(),
-        "spawn path backfills TransformTreeChanged when Transform is reflected in",
-    );
 }
 
 #[test]

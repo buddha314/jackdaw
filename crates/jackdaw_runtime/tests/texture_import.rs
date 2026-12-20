@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::asset::io::file::FileAssetReader;
 use bevy::asset::io::{AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId};
-use bevy::asset::{AssetApp, AssetPlugin, LoadState};
+use bevy::asset::{AssetApp, AssetPlugin, CowArc, LoadState};
 use bevy::image::{CompressedImageFormats, ImageLoader};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
@@ -139,14 +139,14 @@ async fn read_all(reader: &TextureImportReader, path: &Path, meta: bool) -> Vec<
     let mut read = if meta {
         Box::new(
             reader
-                .read_meta(bevy::asset::CowArc::Borrowed(path))
+                .read_meta(CowArc::Borrowed(path))
                 .await
                 .expect("the meta reads"),
         ) as Box<dyn bevy::asset::io::Reader>
     } else {
         Box::new(
             reader
-                .read(bevy::asset::CowArc::Borrowed(path))
+                .read(CowArc::Borrowed(path))
                 .await
                 .expect("the file reads"),
         )
@@ -170,7 +170,7 @@ fn a_texture_with_no_import_meta_reads_byte_identically() {
     let plain = block_on(read_all(&reader, Path::new("plain.png"), false));
     assert_eq!(plain, std::fs::read(dir.path().join("plain.png")).unwrap());
     assert!(matches!(
-        block_on(reader.read_meta(bevy::asset::CowArc::Borrowed(Path::new("plain.png")))),
+        block_on(reader.read_meta(CowArc::Borrowed(Path::new("plain.png")))),
         Err(AssetReaderError::NotFound(_))
     ));
     assert_eq!(

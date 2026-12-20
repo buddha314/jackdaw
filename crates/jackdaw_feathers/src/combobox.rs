@@ -521,6 +521,7 @@ mod tests {
         ));
         app.init_asset::<bevy::text::Font>();
         app.init_asset::<Image>();
+        app.init_asset::<bevy::image::Svg>();
         app.configure_sets(PostUpdate, crate::WidgetSetupSystems);
         app
     }
@@ -640,7 +641,7 @@ mod tests {
             assert_eq!(
                 world
                     .get::<InheritableFont>(entity)
-                    .map(|font| font.font_size),
+                    .map(|font| font.font_size.clone()),
                 Some(tokens::TEXT_SIZE),
             );
         }

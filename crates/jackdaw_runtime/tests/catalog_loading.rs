@@ -335,8 +335,8 @@ fn a_material_file_loads_its_textures_for_drawing_only() {
         normal.asset_usage,
         bevy::asset::RenderAssetUsages::RENDER_WORLD
     );
-    assert!(albedo.texture_descriptor.format.is_srgb());
-    assert!(!normal.texture_descriptor.format.is_srgb());
+    assert!(albedo.texture_descriptor.format.has_srgb_suffix());
+    assert!(!normal.texture_descriptor.format.has_srgb_suffix());
 
     let _ = std::fs::remove_dir_all(&dir);
 }
