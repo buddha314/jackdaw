@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use jackdaw_feathers::tokens;
 use serde_json::Value;
 
+use jackdaw_feathers::panel_card::{PanelCardToggled, panel_card_actions, panel_card_open};
 use jackdaw_pie_protocol::HighlightPlace;
-use jackdaw_widgets::collapsible::{CollapsibleHeader, CollapsibleSection};
 
 use super::InspectorFieldRow;
 use crate::game_query::{GameEntity, GameEntityRef, GameQueries};
@@ -112,14 +112,8 @@ pub(crate) fn refresh_live_value_chips(world: &mut World, mut last: Local<Option
     let document_moved = world
         .get_resource_ref::<jackdaw_bsn::SceneBsnAst>()
         .is_some_and(|document| document.is_changed());
-    let mut toggled =
-        world.query_filtered::<(), (With<super::ComponentDisplay>, Changed<CollapsibleSection>)>();
-    let toggled = toggled.iter(world).next().is_some();
     let changed = *last != Some(generation) || rows_added || selection_moved || document_moved;
     if !changed {
-        if toggled {
-            refresh_card_markers(world);
-        }
         return;
     }
     *last = Some(generation);
@@ -227,23 +221,19 @@ fn refresh_card_markers(world: &mut World) {
             }
         }
     }
-    let mut cards = world
-        .query_filtered::<(Entity, &CollapsibleSection, &Children), With<super::ComponentDisplay>>(
-        );
+    let mut cards = world.query_filtered::<Entity, With<super::ComponentDisplay>>();
     let cards: Vec<(Entity, bool, Option<Entity>)> = cards
         .iter(world)
-        .map(|(card, section, children)| {
-            let header = children
-                .iter()
-                .find(|child| world.get::<CollapsibleHeader>(*child).is_some());
-            (card, section.collapsed, header)
+        .map(|card| {
+            let collapsed = panel_card_open(world, card) == Some(false);
+            (card, collapsed, panel_card_actions(world, card))
         })
         .collect();
-    for (card, collapsed, header) in cards {
-        let Some(header) = header else {
+    for (card, collapsed, actions) in cards {
+        let Some(actions) = actions else {
             continue;
         };
-        let marker = world.get::<Children>(header).and_then(|children| {
+        let marker = world.get::<Children>(actions).and_then(|children| {
             children
                 .iter()
                 .find(|child| world.get::<LiveCardMarker>(*child).is_some())
@@ -257,11 +247,23 @@ fn refresh_card_markers(world: &mut World) {
                     live_badge("Live"),
                     jackdaw_feathers::tooltip::Tooltip::title("Live value")
                         .with_description("A field in this component differs in the running game."),
-                    ChildOf(header),
+                    ChildOf(actions),
                 ));
             }
             _ => {}
         }
+    }
+}
+
+/// Re-mark the component cards when one opens or closes while chips are up.
+pub(crate) fn mark_cards_on_toggle(
+    toggled: On<PanelCardToggled>,
+    cards: Query<(), With<super::ComponentDisplay>>,
+    chips: Query<(), Or<(With<LiveValueChip>, With<LiveCardMarker>)>>,
+    mut commands: Commands,
+) {
+    if cards.contains(toggled.entity) && !chips.is_empty() {
+        commands.queue(refresh_card_markers);
     }
 }
 

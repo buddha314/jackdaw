@@ -12,20 +12,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
-use bevy::ecs::spawn::Spawn;
-use bevy::feathers::controls::FeathersDisclosureToggle;
+use bevy::feathers::controls::{
+    FeathersDisclosureToggle, FeathersListRow, FeathersSplitPaneHandle,
+};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures_lite::future};
 use bevy::ui::Checked;
-use bevy::ui_widgets::{ListBox, ValueChange};
+use bevy::ui_widgets::{
+    ControlOrientation, ListBox, Pane, SplitPane, ValueChange, observe, split_pane_self_update,
+};
 use jackdaw_api::prelude::*;
 use jackdaw_api_internal::operator::warn_caller;
 use jackdaw_feathers::button::{ButtonProps, ButtonVariant, button};
 use jackdaw_feathers::combobox::{
     ComboBoxChangeEvent, ComboBoxSelectedIndex, combobox_with_selected,
 };
-use jackdaw_feathers::split_panel::{panel, panel_group, panel_handle};
 use jackdaw_feathers::text_edit::{
     TextEditCommitEvent, TextEditProps, TextEditValue, TextEditWrapper, set_text_input_value,
     text_edit,
@@ -320,6 +322,10 @@ pub struct ProjectFolderTree;
 #[derive(Component)]
 pub struct ProjectFileGrid;
 
+/// Marker on the handle between the folder tree and the file tiles.
+#[derive(Component)]
+pub struct ProjectColumnsHandle;
+
 /// Marker on the bar naming the folder the tiles are showing.
 #[derive(Component)]
 pub struct ProjectPathBar;
@@ -425,7 +431,8 @@ impl Plugin for ProjectWindowPlugin {
             .add_observer(on_file_double_click)
             .add_observer(on_kind_filter_change)
             .add_observer(on_rename_commit)
-            .add_observer(on_context_action);
+            .add_observer(on_context_action)
+            .add_observer(build_columns_handle);
     }
 }
 
@@ -739,10 +746,11 @@ fn spawn_folder_row_contents(
     commands.entity(content).observe(
         move |click: On<PointerClick>,
               mut commands: Commands,
-              windows: Query<&Window>,
+              ui_scale: Res<UiScale>,
               mut menu: ResMut<jackdaw_widgets::context_menu::ContextMenuState>| {
             if click.event().button == PointerButton::Secondary {
-                open_context_menu(&mut commands, &windows, &mut menu, &folder, true);
+                let at = click.event().pointer.position / ui_scale.0;
+                open_context_menu(&mut commands, at, &mut menu, &folder, true);
                 return;
             }
             let path = folder.clone();
@@ -1486,12 +1494,13 @@ fn attach_tile_behaviour(commands: &mut Commands, tile: Entity, entry: &DirEntry
     commands.entity(tile).observe(
         move |click: On<PointerClick>,
               mut commands: Commands,
-              windows: Query<&Window>,
+              ui_scale: Res<UiScale>,
               mut menu: ResMut<jackdaw_widgets::context_menu::ContextMenuState>| {
             if click.event().button != PointerButton::Secondary {
                 return;
             }
-            open_context_menu(&mut commands, &windows, &mut menu, &path, is_directory);
+            let at = click.event().pointer.position / ui_scale.0;
+            open_context_menu(&mut commands, at, &mut menu, &path, is_directory);
             let path = path.clone();
             commands.queue(move |world: &mut World| {
                 select_path(world, &path);
@@ -1794,18 +1803,14 @@ const CONVERT_TO_BINARY_ACTION: &str = "project.convert_to_binary";
 const CONVERT_TO_TEXT_ACTION: &str = "project.convert_to_text";
 pub const IMPORT_TILESET_ACTION: &str = "project.import_tileset";
 
+/// Open the context menu for `path` at `at`, in UI logical pixels.
 fn open_context_menu(
     commands: &mut Commands,
-    windows: &Query<&Window>,
+    at: Vec2,
     menu: &mut jackdaw_widgets::context_menu::ContextMenuState,
     path: &Path,
     is_directory: bool,
 ) {
-    let cursor = windows
-        .single()
-        .ok()
-        .and_then(bevy::prelude::Window::cursor_position)
-        .unwrap_or_default();
     if let Some(open) = menu.menu_entity.take()
         && let Ok(mut entity) = commands.get_entity(open)
     {
@@ -1813,7 +1818,7 @@ fn open_context_menu(
     }
 
     let items = context_items(path, is_directory);
-    let entity = jackdaw_feathers::context_menu::spawn_context_menu(commands, cursor, None, &items);
+    let entity = jackdaw_feathers::context_menu::spawn_context_menu(commands, at, None, &items);
     menu.menu_entity = Some(entity);
     commands.insert_resource(MenuTarget {
         path: path.to_path_buf(),
@@ -2004,11 +2009,7 @@ fn project_toolbar(icon_font: Handle<Font>) -> impl Bundle {
                         },
                         children![(
                             ProjectSearchInput,
-                            text_edit(
-                                TextEditProps::default()
-                                    .with_placeholder("Search...")
-                                    .allow_empty()
-                            ),
+                            text_edit(TextEditProps::default().with_placeholder("Search...")),
                         )],
                     ),
                     view_controls(),
@@ -2037,7 +2038,6 @@ fn project_columns() -> impl Bundle {
     (
         EditorEntity,
         Node {
-            flex_direction: FlexDirection::Row,
             width: percent(100),
             flex_grow: 1.0,
             min_height: px(0.0),
@@ -2045,32 +2045,45 @@ fn project_columns() -> impl Bundle {
             ..default()
         },
         BorderColor::all(tokens::BORDER_SUBTLE),
-        panel_group(
-            0.12,
+        SplitPane {
+            orientation: ControlOrientation::Horizontal,
+        },
+        observe(split_pane_self_update),
+        children![
             (
-                Spawn((
-                    panel(0.28),
+                Pane {
+                    size: 0.28,
+                    min_size: 120.0,
+                },
+                column_node(),
+                children![(
                     ProjectFolderTree,
                     EditorEntity,
                     Node {
                         flex_direction: FlexDirection::Column,
-                        min_width: px(0.0),
+                        flex_grow: 1.0,
                         min_height: px(0.0),
                         overflow: Overflow::scroll_y(),
                         padding: UiRect::all(px(tokens::SPACING_SM)),
                         ..default()
                     },
-                )),
-                Spawn(panel_handle()),
-                Spawn((
-                    panel(0.72),
+                )],
+            ),
+            ProjectColumnsHandle,
+            (
+                Pane {
+                    size: 0.72,
+                    min_size: 160.0,
+                },
+                column_node(),
+                children![(
                     ProjectFileGrid,
                     EditorEntity,
                     Node {
                         flex_direction: FlexDirection::Row,
                         flex_wrap: FlexWrap::Wrap,
                         align_content: AlignContent::FlexStart,
-                        min_width: px(0.0),
+                        flex_grow: 1.0,
                         min_height: px(0.0),
                         overflow: Overflow::scroll_y(),
                         padding: UiRect::all(px(tokens::SPACING_SM)),
@@ -2079,9 +2092,9 @@ fn project_columns() -> impl Bundle {
                         ..default()
                     },
                     BorderColor::all(tokens::BORDER_SUBTLE),
-                )),
+                )],
             ),
-        ),
+        ],
     )
 }
 
@@ -2299,12 +2312,8 @@ fn spawn_list_tile(
         file_name: entry.file_name.clone(),
     };
     let row = commands
-        .spawn((
-            item,
-            jackdaw_feathers::list_view::list_row(),
-            list_row_node(),
-            BackgroundColor(Color::NONE),
-        ))
+        .spawn_scene(FeathersListRow::scene())
+        .insert((item, list_row_node()))
         .id();
     let slot = commands
         .spawn((
@@ -2400,6 +2409,27 @@ fn spawn_list_tile(
         ChildOf(row),
     ));
     row
+}
+
+/// One column of the split, without padding so its width is its share of the
+/// split.
+fn column_node() -> impl Bundle {
+    (
+        EditorEntity,
+        Node {
+            flex_direction: FlexDirection::Column,
+            min_height: px(0.0),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    )
+}
+
+/// Gives the handle between the two columns its feathers look and drag.
+fn build_columns_handle(add: On<Add<ProjectColumnsHandle>>, mut commands: Commands) {
+    commands
+        .entity(add.event_target())
+        .queue(|mut handle: EntityWorldMut| handle.apply_scene(bsn! { @FeathersSplitPaneHandle }));
 }
 
 fn on_kind_filter_change(
@@ -2794,12 +2824,19 @@ mod tests {
             modified_label(Some(SystemTime::UNIX_EPOCH)),
             "1970-01-01 00:00 UTC"
         );
-        let mut world = World::new();
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::scene::ScenePlugin,
+        ))
+        .init_asset::<Image>();
+        let world = app.world_mut();
         let parent = world.spawn(Node::default()).id();
         for mode in [BrowserView::Gallery, BrowserView::List] {
             let mut queue = bevy::ecs::world::CommandQueue::default();
             let tile = spawn_tile(
-                &mut Commands::new(&mut queue, &world),
+                &mut Commands::new(&mut queue, world),
                 parent,
                 &file,
                 &AssetKinds::default(),
@@ -2808,15 +2845,16 @@ mod tests {
                 false,
                 mode,
             );
-            queue.apply(&mut world);
+            queue.apply(world);
             world.flush();
             assert_eq!(world.get::<Tooltip>(tile).unwrap().title, file.file_name);
             assert!(world.get::<Hovered>(tile).is_some());
             if mode == BrowserView::List {
+                assert!(world.get::<FeathersListRow>(tile).is_some());
                 assert!(
                     world
                         .query::<&Text>()
-                        .iter(&world)
+                        .iter(world)
                         .any(|text| text.0 == file.file_name)
                 );
             }

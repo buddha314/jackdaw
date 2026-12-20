@@ -14,7 +14,7 @@ use bevy::reflect::TypePath;
 use jackdaw_feathers::{
     button::{ButtonOperatorCall, ButtonProps, ButtonSize, ButtonVariant, button},
     icons::Icon,
-    inspector_card::{InspectorCardOpts, spawn_inspector_card},
+    panel_card::{InspectorCardOpts, spawn_inspector_card},
     tokens,
 };
 
@@ -94,7 +94,6 @@ fn spawn_entry_card(
         icon_font,
         InspectorCardOpts {
             collapsible: true,
-            removable: false,
             collapsed: collapse_state.collapsed(&label),
             ..Default::default()
         },
@@ -108,7 +107,7 @@ fn spawn_entry_card(
     ));
 
     let card = card_ents.body;
-    let header = card_ents.header;
+    let header_actions = card_ents.actions;
 
     let flags = commands
         .spawn((
@@ -118,7 +117,7 @@ fn spawn_entry_card(
                 column_gap: px(tokens::SPACING_XS),
                 ..Default::default()
             },
-            ChildOf(header),
+            ChildOf(header_actions),
         ))
         .id();
 

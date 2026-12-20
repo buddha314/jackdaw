@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bevy::asset::embedded_asset;
+use bevy::asset::{CowArc, embedded_asset};
 use bevy::prelude::*;
 use jackdaw_api::prelude::*;
 use jackdaw_recipe::{InputSpec, SEED_INPUT, Scope, Value as RecipeValue, value_text};
@@ -472,7 +472,7 @@ fn embedded_text(world: &World, path: &Path) -> Result<String, String> {
     let reader = source.reader();
     let bytes = bevy::tasks::block_on(async {
         let mut file = reader
-            .read(bevy::asset::CowArc::Borrowed(path))
+            .read(CowArc::Borrowed(path))
             .await
             .map_err(|err| err.to_string())?;
         let mut bytes = Vec::new();

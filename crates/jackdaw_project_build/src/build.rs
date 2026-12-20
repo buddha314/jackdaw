@@ -105,6 +105,9 @@ pub enum BuildEvent {
     },
     /// A line of rendered build output (a diagnostic or status note).
     Log(String),
+    /// cargo is waiting for another cargo build of the same project to finish
+    /// with the build directory; the line is cargo's own.
+    WaitingForBuildLock(String),
 }
 
 /// A completed extension dylib build against the SDK.
@@ -285,6 +288,13 @@ pub fn build_project_dylib(
         report(BuildEvent::Log(
             "the SDK has been rebuilt since its manifest was written; regenerating it".to_string(),
         ));
+    }
+    if !stale && dev_workspace.is_some() && !sdk.deps_present() {
+        report(BuildEvent::Log(
+            "the SDK's libraries have not been gathered for extension builds; regenerating its manifest"
+                .to_string(),
+        ));
+        stale = true;
     }
     if !stale && dev_workspace.is_some() {
         let missing = SdkManifest::load(&sdk.manifest)

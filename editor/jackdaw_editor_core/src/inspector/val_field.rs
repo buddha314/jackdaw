@@ -2,15 +2,20 @@
 //! unit dropdown on one row, with `UiRect` stacking four of those.
 
 use bevy::{
-    ecs::reflect::AppTypeRegistry, prelude::*, reflect::GetPath, ui::InteractionDisabled,
-    ui_widgets::ValueChange,
+    ecs::reflect::AppTypeRegistry,
+    feathers::controls::FeathersNumberInput,
+    input_focus::InputFocus,
+    prelude::*,
+    reflect::GetPath,
+    ui::{CalcId, InteractionDisabled},
+    ui_widgets::{NumericValue, ValueChange},
 };
 use jackdaw_feathers::{
     combobox::{
         ComboBoxChangeEvent, ComboBoxOptionData, ComboBoxSelectedIndex, combobox_with_selected,
     },
     field_row::{FieldRowProps, spawn_field_row},
-    number_input::{NumberInputPrecision, ScrubNumberInput, ScrubNumberInputValue},
+    number_input::{NumberEdit, NumberEdits, decimal_places, is_scrubbing_or_focused},
     tokens,
 };
 
@@ -33,9 +38,6 @@ const VAL_NUMBER_MIN_WIDTH: f32 = 28.0;
 const VAL_CELL_WIDTH: f32 = 96.0;
 /// Width of the side letter leading a cell inside a `UiRect` row.
 const RECT_SIDE_WIDTH: f32 = 10.0;
-/// Room the four sides of a `UiRect` ask for before the row wraps its label
-/// away instead.
-const RECT_CONTROL_WIDTH: f32 = 190.0;
 
 /// The unit half of a [`Val`], split out so the magnitude survives a unit
 /// change. Ordered as the dropdown lists them.
@@ -50,9 +52,18 @@ enum ValUnit {
     VMax,
     Em,
     Rem,
+    MinContent,
+    MaxContent,
+    FitContent,
+    Stretch,
+    Content,
+    /// A length computed by a registered function. It cannot be written back
+    /// through the document, so the dropdown only lists it for a field that
+    /// already holds one.
+    Calc(CalcId),
 }
 
-const VAL_UNITS: [ValUnit; 9] = [
+const VAL_UNITS: [ValUnit; 14] = [
     ValUnit::Px,
     ValUnit::Percent,
     ValUnit::Auto,
@@ -62,6 +73,11 @@ const VAL_UNITS: [ValUnit; 9] = [
     ValUnit::VMax,
     ValUnit::Em,
     ValUnit::Rem,
+    ValUnit::MinContent,
+    ValUnit::MaxContent,
+    ValUnit::FitContent,
+    ValUnit::Stretch,
+    ValUnit::Content,
 ];
 
 impl ValUnit {
@@ -76,11 +92,42 @@ impl ValUnit {
             ValUnit::VMax => "vmax",
             ValUnit::Em => "em",
             ValUnit::Rem => "rem",
+            ValUnit::MinContent => "min-content",
+            ValUnit::MaxContent => "max-content",
+            ValUnit::FitContent => "fit-content",
+            ValUnit::Stretch => "stretch",
+            ValUnit::Content => "content",
+            ValUnit::Calc(_) => "calc",
         }
     }
 
+    /// Whether the magnitude input edits this unit's value.
+    fn takes_number(self) -> bool {
+        match self {
+            ValUnit::Px
+            | ValUnit::Percent
+            | ValUnit::Vw
+            | ValUnit::Vh
+            | ValUnit::VMin
+            | ValUnit::VMax
+            | ValUnit::Em
+            | ValUnit::Rem => true,
+            ValUnit::Auto
+            | ValUnit::MinContent
+            | ValUnit::MaxContent
+            | ValUnit::FitContent
+            | ValUnit::Stretch
+            | ValUnit::Content
+            | ValUnit::Calc(_) => false,
+        }
+    }
+
+    /// The dropdown row for this unit. A calc unit sits after the listed ones.
     fn index(self) -> usize {
-        VAL_UNITS.iter().position(|u| *u == self).unwrap_or(0)
+        VAL_UNITS
+            .iter()
+            .position(|u| *u == self)
+            .unwrap_or(VAL_UNITS.len())
     }
 
     fn of(value: Val) -> Self {
@@ -94,6 +141,12 @@ impl ValUnit {
             Val::VMax(_) => ValUnit::VMax,
             Val::Em(_) => ValUnit::Em,
             Val::Rem(_) => ValUnit::Rem,
+            Val::MinContent => ValUnit::MinContent,
+            Val::MaxContent => ValUnit::MaxContent,
+            Val::FitContent => ValUnit::FitContent,
+            Val::Stretch => ValUnit::Stretch,
+            Val::Content => ValUnit::Content,
+            Val::Calc { calc, .. } => ValUnit::Calc(calc),
         }
     }
 
@@ -108,13 +161,27 @@ impl ValUnit {
             ValUnit::VMax => Val::VMax(magnitude),
             ValUnit::Em => Val::Em(magnitude),
             ValUnit::Rem => Val::Rem(magnitude),
+            ValUnit::MinContent => Val::MinContent,
+            ValUnit::MaxContent => Val::MaxContent,
+            ValUnit::FitContent => Val::FitContent,
+            ValUnit::Stretch => Val::Stretch,
+            ValUnit::Content => Val::Content,
+            ValUnit::Calc(calc) => Val::Calc {
+                calc,
+                scalar: magnitude,
+            },
         }
     }
 }
 
 fn val_magnitude(value: Val) -> f32 {
     match value {
-        Val::Auto => 0.0,
+        Val::Auto
+        | Val::MinContent
+        | Val::MaxContent
+        | Val::FitContent
+        | Val::Stretch
+        | Val::Content => 0.0,
         Val::Px(v)
         | Val::Percent(v)
         | Val::Vw(v)
@@ -123,6 +190,7 @@ fn val_magnitude(value: Val) -> f32 {
         | Val::VMax(v)
         | Val::Em(v)
         | Val::Rem(v) => v,
+        Val::Calc { scalar, .. } => scalar,
     }
 }
 
@@ -216,15 +284,14 @@ pub fn spawn_ui_rect_field(
         type_path: type_path.to_string(),
         field_path: field_path.clone(),
     });
-    // Extend rather than replace the kit's node: a four-cell floor would
-    // overflow a narrow panel instead of wrapping.
+    // Extend rather than replace the kit's node, so four cells too wide for a
+    // narrow panel wrap instead of overflowing it.
     commands
         .entity(row.control)
         .entry::<Node>()
         .and_modify(|mut node| {
             node.flex_wrap = FlexWrap::Wrap;
             node.row_gap = px(tokens::SPACING_XS);
-            node.flex_basis = px(RECT_CONTROL_WIDTH);
         });
 
     for (letter, side, side_value) in [
@@ -316,10 +383,10 @@ fn spawn_val_cell(
     }
 
     let number = commands
-        .spawn_scene(bsn! { @ScrubNumberInput })
+        .spawn_scene(bsn! { @FeathersNumberInput })
         .insert((
-            ScrubNumberInputValue::F64(magnitude as f64),
-            NumberInputPrecision(VAL_PRECISION),
+            NumericValue::F64(magnitude as f64),
+            decimal_places(VAL_PRECISION),
             ValNumberInput { root },
             ChildOf(root),
         ))
@@ -338,14 +405,17 @@ fn spawn_val_cell(
             node.min_width = px(number_floor);
             node.flex_shrink = VAL_NUMBER_SHRINK;
         });
-    if unit == ValUnit::Auto {
+    if !unit.takes_number() {
         commands.entity(number).insert(InteractionDisabled);
     }
 
-    let options: Vec<ComboBoxOptionData> = VAL_UNITS
+    let mut options: Vec<ComboBoxOptionData> = VAL_UNITS
         .iter()
         .map(|u| ComboBoxOptionData::new(u.label()))
         .collect();
+    if let ValUnit::Calc(_) = unit {
+        options.push(ComboBoxOptionData::new(unit.label()));
+    }
     commands
         .spawn((combobox_with_selected(options, unit.index()), ChildOf(root)))
         .insert((
@@ -400,6 +470,14 @@ fn val_to_json(value: Val) -> serde_json::Value {
         Val::VMax(v) => serde_json::json!({ "VMax": v }),
         Val::Em(v) => serde_json::json!({ "Em": v }),
         Val::Rem(v) => serde_json::json!({ "Rem": v }),
+        Val::MinContent => serde_json::json!("MinContent"),
+        Val::MaxContent => serde_json::json!("MaxContent"),
+        Val::FitContent => serde_json::json!("FitContent"),
+        Val::Stretch => serde_json::json!("Stretch"),
+        Val::Content => serde_json::json!("Content"),
+        Val::Calc { scalar, .. } => {
+            serde_json::json!({ "Calc": { "calc": null, "scalar": scalar } })
+        }
     }
 }
 
@@ -420,7 +498,7 @@ fn sync_val_widgets(world: &mut World, root: Entity) {
         return;
     };
     let magnitude = state.magnitude as f64;
-    let is_auto = state.unit == ValUnit::Auto;
+    let takes_number = state.unit.takes_number();
     let unit_index = state.unit.index();
 
     let inputs: Vec<Entity> = world
@@ -429,15 +507,19 @@ fn sync_val_widgets(world: &mut World, root: Entity) {
         .filter(|(_, input)| input.root == root)
         .map(|(entity, _)| entity)
         .collect();
+    let focus = world.get_resource::<InputFocus>().and_then(InputFocus::get);
     for input in inputs {
+        let editing = is_scrubbing_or_focused(world, input, focus);
         let Ok(mut entity) = world.get_entity_mut(input) else {
             continue;
         };
-        entity.insert(ScrubNumberInputValue::F64(magnitude));
-        if is_auto {
-            entity.insert(InteractionDisabled);
-        } else {
+        if !editing {
+            entity.insert(NumericValue::F64(magnitude));
+        }
+        if takes_number {
             entity.remove::<InteractionDisabled>();
+        } else {
+            entity.insert(InteractionDisabled);
         }
     }
 
@@ -481,6 +563,7 @@ pub(crate) fn on_val_number_change(
     inputs: Query<&ValNumberInput>,
     bindings: Query<&ValFieldBinding>,
     remote_proxies: Query<(), With<crate::remote_mode::RemoteEntityProxy>>,
+    edits: NumberEdits,
     mut commands: Commands,
 ) {
     let source = event.source;
@@ -492,16 +575,18 @@ pub(crate) fn on_val_number_change(
         return;
     }
     let value = event.value;
-    let is_final = event.is_final;
+    let is_final = match edits.read(source, value, event.is_final) {
+        NumberEdit::Preview => false,
+        NumberEdit::Commit => true,
+        NumberEdit::Ignore => return,
+    };
 
-    commands
-        .entity(source)
-        .insert(ScrubNumberInputValue::F64(value));
+    commands.entity(source).insert(NumericValue::F64(value));
     commands.queue(move |world: &mut World| {
         let Some(mut state) = world.get_mut::<ValFieldState>(root) else {
             return;
         };
-        if state.unit == ValUnit::Auto {
+        if !state.unit.takes_number() {
             return;
         }
         state.magnitude = value as f32;
@@ -510,7 +595,7 @@ pub(crate) fn on_val_number_change(
 }
 
 /// Write path for a `Val` field's unit. The magnitude carries across units so
-/// `10px` becomes `10%`; entering `Auto` zeroes it.
+/// `10px` becomes `10%`; entering a unit without a number zeroes it.
 pub(crate) fn on_val_unit_change(
     event: On<ComboBoxChangeEvent>,
     selects: Query<&ValUnitSelect>,
@@ -536,7 +621,7 @@ pub(crate) fn on_val_unit_change(
         if state.unit == unit {
             return;
         }
-        if unit == ValUnit::Auto {
+        if !unit.takes_number() {
             state.magnitude = 0.0;
         }
         state.unit = unit;
